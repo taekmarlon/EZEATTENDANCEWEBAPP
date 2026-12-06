@@ -10,10 +10,13 @@ import {
   Phone,
   Tag,
   Check,
+  QrCode,
+  Printer,
 } from 'lucide-react';
 import { Student, StudentProfileInput } from '../types';
 import { PhotoUploader } from './Avatar';
 import FaceEnrollmentControl from './FaceEnrollmentControl';
+import { formatStudentQrShortCode, generateStudentQrDataUrl } from '../services/qrAttendance';
 import { useStore } from '../store';
 
 interface StudentFormModalProps {
@@ -23,6 +26,7 @@ interface StudentFormModalProps {
   defaultTeacherName?: string;
   defaultTeacherPhoto?: string;
   onSave: (profile: StudentProfileInput) => void;
+  onOpenQrCard?: (student: Student) => void;
   onClose: () => void;
 }
 
@@ -53,6 +57,7 @@ export default function StudentFormModal({
   initialStudent,
   defaultTeacherName = '',
   onSave,
+  onOpenQrCard,
   onClose,
 }: StudentFormModalProps) {
   const { systemSettings } = useStore();
@@ -64,10 +69,29 @@ export default function StudentFormModal({
   const [photo, setPhoto] = useState<string | undefined>(undefined);
   const [faceDescriptors, setFaceDescriptors] = useState<number[][]>([]);
   const [customFields, setCustomFields] = useState<Record<string, string>>({});
+  const [qrPreviewUrl, setQrPreviewUrl] = useState<string>('');
 
   const resolvedTeacherName = (
     mode === 'edit' ? initialStudent?.teacherName || defaultTeacherName : defaultTeacherName
   ).trim();
+
+  useEffect(() => {
+    if (!isOpen || mode !== 'edit' || !initialStudent) {
+      setQrPreviewUrl('');
+      return;
+    }
+    let cancelled = false;
+    void generateStudentQrDataUrl(initialStudent.id, 140)
+      .then((url) => {
+        if (!cancelled) setQrPreviewUrl(url);
+      })
+      .catch(() => {
+        if (!cancelled) setQrPreviewUrl('');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, mode, initialStudent]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -167,6 +191,54 @@ export default function StudentFormModal({
                 descriptors={faceDescriptors}
                 onChange={setFaceDescriptors}
               />
+            )}
+
+            {/* Permanent Student QR Code ID */}
+            {mode === 'edit' && initialStudent ? (
+              <div className="p-3.5 bg-indigo-50/60 border border-indigo-200/80 rounded-xl flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  {qrPreviewUrl ? (
+                    <img
+                      src={qrPreviewUrl}
+                      alt={`QR code for ${initialStudent.name}`}
+                      className="w-14 h-14 rounded-lg bg-white p-1 border border-indigo-200 shrink-0 object-contain"
+                    />
+                  ) : (
+                    <div className="w-14 h-14 rounded-lg bg-white border border-indigo-200 flex items-center justify-center text-indigo-600 shrink-0">
+                      <QrCode size={22} />
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-xs font-bold text-slate-900">Permanent QR Attendance ID</span>
+                      <span className="px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800 font-mono text-[10px] font-bold">
+                        {formatStudentQrShortCode(initialStudent.id)}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-600 mt-0.5">
+                      Ready to print or laminate. Never expires even if profile details change.
+                    </p>
+                  </div>
+                </div>
+                {onOpenQrCard && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenQrCard(initialStudent)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shrink-0 transition-colors"
+                  >
+                    <Printer size={13} />
+                    <span>Print / Save QR</span>
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="px-3.5 py-2.5 bg-indigo-50/50 border border-indigo-200/70 rounded-xl flex items-center gap-2.5 text-[11px] text-indigo-900">
+                <QrCode size={15} className="text-indigo-600 shrink-0" />
+                <span>
+                  A <strong>permanent printable QR attendance code</strong> is automatically assigned
+                  the moment this student is saved.
+                </span>
+              </div>
             )}
           </div>
 

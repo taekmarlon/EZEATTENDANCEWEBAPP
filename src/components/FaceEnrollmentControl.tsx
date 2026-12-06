@@ -12,6 +12,7 @@ import {
   Zap,
 } from 'lucide-react';
 import {
+  computeFaceSimilarity,
   extractFaceDescriptorFromInput,
   hasLegacyFaceEnrollment,
   isCompatibleFaceDescriptor,
@@ -184,7 +185,16 @@ export default function FaceEnrollmentControl({
             }
 
             if (probe.descriptor) {
-              const next = [...descriptorsRef.current, probe.descriptor].slice(0, MAX_SAMPLES);
+              const existing = descriptorsRef.current;
+              if (existing.length > 0 && computeFaceSimilarity(probe.descriptor, existing[0]) < 0.35) {
+                readyStreakRef.current = 0;
+                cooldownUntilRef.current = Date.now() + 900;
+                setLiveState('warning');
+                setLiveHint('Different face detected — keep the same student centered inside the oval.');
+                return;
+              }
+
+              const next = [...existing, probe.descriptor].slice(0, MAX_SAMPLES);
               descriptorsRef.current = next;
               readyStreakRef.current = 0;
               onChangeRef.current(next);
@@ -260,6 +270,14 @@ export default function FaceEnrollmentControl({
       if (typeof extracted.realScore === 'number' && extracted.realScore < 0.4) {
         throw new Error('Could not verify live face quality. Avoid glare or screen reflections.');
       }
+      if (
+        descriptorsRef.current.length > 0 &&
+        computeFaceSimilarity(extracted.descriptor, descriptorsRef.current[0]) < 0.35
+      ) {
+        throw new Error(
+          'Captured face does not match sample 1/3. Keep the same student centered or clear face data first.'
+        );
+      }
       const next = [...descriptorsRef.current, extracted.descriptor].slice(0, MAX_SAMPLES);
       descriptorsRef.current = next;
       readyStreakRef.current = 0;
@@ -288,6 +306,14 @@ export default function FaceEnrollmentControl({
     setErrorMsg(null);
     try {
       const extracted = await extractFaceDescriptorFromInput(portraitSrc);
+      if (
+        compatibleDescriptors.length > 0 &&
+        computeFaceSimilarity(extracted.descriptor, compatibleDescriptors[0]) < 0.35
+      ) {
+        throw new Error(
+          'Portrait photo does not match existing face samples. Clear face data first to re-enroll.'
+        );
+      }
       const next = [...compatibleDescriptors, extracted.descriptor].slice(0, MAX_SAMPLES);
       onChange(next);
       showToast('Enrolled HD Face ID sample directly from student portrait.');
@@ -355,8 +381,8 @@ export default function FaceEnrollmentControl({
         <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-lg flex items-start gap-2 text-[11px] text-amber-900">
           <AlertCircle size={14} className="text-amber-700 shrink-0 mt-0.5" />
           <span>
-            This student has older FaceRes data. Capture 1–3 fresh HD samples below to upgrade
-            to high-precision MobileFaceNet recognition.
+            This student has older Face ID data. Capture 1–3 fresh HD samples below to upgrade
+            to high-precision 512-d ArcFace recognition.
           </span>
         </div>
       )}

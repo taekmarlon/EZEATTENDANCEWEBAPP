@@ -455,4 +455,47 @@ describe('dbCreateManagedUser admin provisioning', () => {
       })
     );
   });
+
+  it('persists qr_scan attendance metadata and falls back cleanly if migration 009 check constraint is not applied yet', async () => {
+    mockAttendanceUpsert.mockResolvedValue({ error: null });
+
+    await dbSetAttendance(adminActor, 'sch-1', 'st-1', '2026-12-06', 'Present', {
+      method: 'qr_scan',
+    });
+
+    expect(mockAttendanceUpsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        student_id: 'st-1',
+        attendance_date: '2026-12-06',
+        status: 'Present',
+        verification_method: 'qr_scan',
+        match_confidence: null,
+      }),
+      { onConflict: 'student_id,attendance_date' }
+    );
+    expect(mockAuditInsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'QR_CHECKIN',
+        entity_id: 'st-1',
+      })
+    );
+
+    mockAttendanceUpsert
+      .mockResolvedValueOnce({
+        error: {
+          message:
+            'new row for relation "attendance_logs" violates check constraint "attendance_logs_verification_method_check"',
+        },
+      })
+      .mockResolvedValueOnce({ error: null });
+
+    await dbSetAttendance(adminActor, 'sch-1', 'st-1', '2026-12-06', 'Present', {
+      method: 'qr_scan',
+    });
+
+    expect(mockAttendanceUpsert).toHaveBeenLastCalledWith(
+      expect.not.objectContaining({ verification_method: 'qr_scan' }),
+      { onConflict: 'student_id,attendance_date' }
+    );
+  });
 });

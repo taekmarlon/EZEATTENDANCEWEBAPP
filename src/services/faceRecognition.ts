@@ -2,11 +2,11 @@ import type { Config, FaceResult, GestureResult, Human } from '@vladmandic/human
 import { FaceRecognitionSettings, Student } from '../types';
 import { DEFAULT_FACE_RECOGNITION_SETTINGS } from './permissions';
 
-export const MOBILEFACENET_DIM = 192;
+export const ARCFACE_EMBEDDING_DIM = 512;
 export const ARCFACE_INPUT_SIZE = 112;
 
 /**
- * Canonical 5-point facial landmark coordinates in 112x112 ArcFace / MobileFaceNet space:
+ * Canonical 5-point facial landmark coordinates in 112x112 ArcFace / GhostFaceNet space:
  * [viewerLeftEye, viewerRightEye, noseTip, viewerLeftMouth, viewerRightMouth]
  */
 export const ARCFACE_DST_5PT: readonly [number, number][] = [
@@ -63,7 +63,7 @@ interface GraphModelLike {
 
 interface LoadedFaceRuntime {
   human: Human;
-  mobileFaceNet: GraphModelLike;
+  arcFaceModel: GraphModelLike;
   backend: 'webgl' | 'cpu';
 }
 
@@ -134,10 +134,10 @@ function createHumanConfig(backend: 'webgl' | 'cpu'): Partial<Config> {
 
 /**
  * Lazy-loads the upgraded on-device face stack:
- * - Full-range MediaPipe face detector (`facemesh-detection-full`)
+ * - Full-range BlazeFace detector (`blazeface.json`)
  * - 468-point FaceMesh geometry for 5-point affine alignment & blink detection
  * - Anti-spoofing + Passive Liveness models
- * - Dedicated Sirius-AI `MobileFaceNet` (192-d ArcFace-family embeddings)
+ * - InsightFace GhostFaceNet (`insightface-ghostnet-strides2`, 512-d ArcFace embeddings)
  */
 export async function getFaceEngine(): Promise<LoadedFaceRuntime> {
   if (!runtimePromise) {
@@ -148,16 +148,16 @@ export async function getFaceEngine(): Promise<LoadedFaceRuntime> {
         const human = new HumanClass(createHumanConfig(backend));
         await human.load();
         await human.warmup();
-        const mobileFaceNet = (await human.tf.loadGraphModel(
-          '/models/mobilefacenet.json'
+        const arcFaceModel = (await human.tf.loadGraphModel(
+          '/models/insightface-ghostnet-strides2.json'
         )) as GraphModelLike;
 
-        // Warm up MobileFaceNet shader compilation once so live scanning has minimal lag
+        // Warm up ArcFace GhostFaceNet shader compilation once so live scanning has minimal lag
         const warmupTensor = human.tf.zeros([1, ARCFACE_INPUT_SIZE, ARCFACE_INPUT_SIZE, 3], 'float32');
-        const warmupOut = mobileFaceNet.execute(warmupTensor);
+        const warmupOut = arcFaceModel.execute(warmupTensor);
         human.tf.dispose([warmupTensor, warmupOut]);
 
-        return { human, mobileFaceNet, backend };
+        return { human, arcFaceModel, backend };
       };
 
       try {
@@ -174,12 +174,12 @@ export async function getFaceEngine(): Promise<LoadedFaceRuntime> {
 }
 
 export function isCompatibleFaceDescriptor(vec: unknown): vec is number[] {
-  return Array.isArray(vec) && vec.length === MOBILEFACENET_DIM;
+  return Array.isArray(vec) && vec.length === ARCFACE_EMBEDDING_DIM;
 }
 
 export function hasLegacyFaceEnrollment(descriptors?: number[][]): boolean {
   if (!Array.isArray(descriptors) || descriptors.length === 0) return false;
-  return descriptors.some((d) => Array.isArray(d) && d.length >= 64 && d.length !== MOBILEFACENET_DIM);
+  return descriptors.some((d) => Array.isArray(d) && d.length >= 64 && d.length !== ARCFACE_EMBEDDING_DIM);
 }
 
 export function l2Normalize(vec: number[]): number[] {
@@ -198,8 +198,8 @@ export function compactDescriptor(raw: number[]): number[] {
 
 /**
  * Computes biometric similarity (0..1) between two descriptors:
- * - For 192-d MobileFaceNet vectors: L2-normalized cosine similarity.
- * - For legacy 512+/1024-d vectors: calibrated Human Euclidean similarity.
+ * - For 512-d InsightFace ArcFace vectors: L2-normalized cosine similarity.
+ * - For legacy 1024-d vectors: calibrated Human Euclidean similarity.
  */
 export function computeFaceSimilarity(descriptor1: number[], descriptor2: number[]): number {
   if (
@@ -211,7 +211,7 @@ export function computeFaceSimilarity(descriptor1: number[], descriptor2: number
     return 0;
   }
 
-  if (descriptor1.length === MOBILEFACENET_DIM) {
+  if (descriptor1.length === ARCFACE_EMBEDDING_DIM) {
     let dot = 0;
     let norm1 = 0;
     let norm2 = 0;
@@ -588,9 +588,9 @@ function getAlignmentCanvas(): { canvas: HTMLCanvasElement; ctx: CanvasRendering
 
 /**
  * Warps a detected face into canonical 112x112 ArcFace alignment using 5 facial landmarks
- * and computes a 192-d L2-normalized embedding using MobileFaceNet_TF (`(px - 127.5) / 128`).
+ * and computes a 512-d L2-normalized embedding using InsightFace GhostFaceNet (`(px - 127.5) / 128`).
  */
-async function extractAlignedMobileFaceNetEmbedding(
+async function extractAlignedArcFaceEmbedding(
   runtime: LoadedFaceRuntime,
   target: HTMLVideoElement | HTMLImageElement,
   face: FaceResult
@@ -606,7 +606,7 @@ async function extractAlignedMobileFaceNetEmbedding(
   }
 
   const { w, h } = getSourceDimensions(target);
-  const { canvas, ctx } = getAlignmentCanvas();
+  const { ctx } = getAlignmentCanvas();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, ARCFACE_INPUT_SIZE, ARCFACE_INPUT_SIZE);
   ctx.imageSmoothingEnabled = true;
@@ -647,9 +647,28 @@ async function extractAlignedMobileFaceNetEmbedding(
 
   let outputTensor: unknown;
   try {
-    outputTensor = runtime.mobileFaceNet.execute(inputTensor);
+    outputTensor = runtime.arcFaceModel.execute(inputTensor);
     const typedData = await (outputTensor as { data: () => Promise<ArrayLike<number>> }).data();
-    return compactDescriptor(Array.from(typedData));
+    const raw = Array.from(typedData);
+    if (raw.length !== ARCFACE_EMBEDDING_DIM) {
+      throw new Error('Unexpected face embedding dimension from on-device AI model.');
+    }
+    let sum = 0;
+    let sumSq = 0;
+    for (let i = 0; i < raw.length; i++) {
+      const val = raw[i];
+      if (!Number.isFinite(val)) {
+        throw new Error('Face AI returned invalid values — please retry capture.');
+      }
+      sum += val;
+      sumSq += val * val;
+    }
+    const mean = sum / raw.length;
+    const variance = Math.max(0, sumSq / raw.length - mean * mean);
+    if (sumSq <= 1e-12 || Math.sqrt(variance) < 1e-4) {
+      throw new Error('Face AI produced an invalid low-variance embedding — adjust lighting and retry.');
+    }
+    return compactDescriptor(raw);
   } finally {
     tf.dispose(inputTensor);
     if (outputTensor) tf.dispose(outputTensor);
@@ -668,7 +687,7 @@ function getSourceDimensions(target: HTMLVideoElement | HTMLImageElement): { w: 
  * 1) Full-range face detection + FaceMesh landmarks
  * 2) Distance, sharpness/confidence, lighting & frontal pose quality gate
  * 3) Anti-spoofing + passive liveness + optional active blink confirmation
- * 4) 5-point aligned 112x112 MobileFaceNet embedding & strict similarity match
+ * 4) 5-point aligned 112x112 InsightFace GhostFaceNet 512-d embedding & strict similarity match
  */
 export async function analyzeVideoFrameForAttendance(
   videoEl: HTMLVideoElement,
@@ -723,7 +742,7 @@ export async function analyzeVideoFrameForAttendance(
 
   let descriptor: number[];
   try {
-    descriptor = await extractAlignedMobileFaceNetEmbedding(runtime, videoEl, face);
+    descriptor = await extractAlignedArcFaceEmbedding(runtime, videoEl, face);
   } catch (err) {
     return {
       hasFace: true,
@@ -758,7 +777,7 @@ export async function analyzeVideoFrameForAttendance(
 }
 
 /**
- * Captures one high-precision aligned 192-d MobileFaceNet descriptor from either
+ * Captures one high-precision aligned 512-d InsightFace ArcFace descriptor from either
  * the enrollment camera video feed or an uploaded portrait image.
  */
 export async function extractFaceDescriptorFromInput(
@@ -784,7 +803,7 @@ export async function extractFaceDescriptorFromInput(
     throw new Error(quality.message || 'Face quality check failed. Move closer and look straight ahead.');
   }
 
-  const descriptor = await extractAlignedMobileFaceNetEmbedding(runtime, target, face);
+  const descriptor = await extractAlignedArcFaceEmbedding(runtime, target, face);
   return {
     descriptor,
     realScore: typeof face.real === 'number' ? face.real : undefined,
@@ -794,7 +813,7 @@ export async function extractFaceDescriptorFromInput(
 
 /**
  * Checks a live enrollment video frame for proper framing, lighting, landmarks, and liveness.
- * Set `captureEmbedding = true` on consecutive steady frames to extract and return the 192-d descriptor.
+ * Set `captureEmbedding = true` on consecutive steady frames to extract and return the 512-d descriptor.
  */
 export async function probeEnrollmentFrame(
   videoEl: HTMLVideoElement,
@@ -852,7 +871,7 @@ export async function probeEnrollmentFrame(
     };
   }
 
-  const descriptor = await extractAlignedMobileFaceNetEmbedding(runtime, videoEl, face);
+  const descriptor = await extractAlignedArcFaceEmbedding(runtime, videoEl, face);
   return {
     ready: true,
     realScore,

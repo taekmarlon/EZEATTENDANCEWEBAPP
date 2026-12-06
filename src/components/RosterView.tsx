@@ -14,6 +14,8 @@ import {
   UserCheck,
   Users,
   ScanFace,
+  QrCode,
+  Printer,
   CheckCircle2,
 } from 'lucide-react';
 import { School, Specialization, Student, StudentProfileInput } from '../types';
@@ -26,6 +28,9 @@ import AttendanceModal from './AttendanceModal';
 import StudentFormModal from './StudentFormModal';
 import CsvImportModal from './CsvImportModal';
 import FaceAttendanceModal from './FaceAttendanceModal';
+import QrAttendanceModal from './QrAttendanceModal';
+import StudentQrCardModal from './StudentQrCardModal';
+import QrBatchPrintModal from './QrBatchPrintModal';
 import { PortraitAvatar } from './Avatar';
 
 interface RosterViewProps {
@@ -48,6 +53,9 @@ export default function RosterView({ school, spec }: RosterViewProps) {
   const [isAdding, setIsAdding] = useState(false);
   const [isImportingCsv, setIsImportingCsv] = useState(false);
   const [isFaceScanning, setIsFaceScanning] = useState(false);
+  const [isQrScanning, setIsQrScanning] = useState(false);
+  const [isBatchQrPrinting, setIsBatchQrPrinting] = useState(false);
+  const [qrCardStudent, setQrCardStudent] = useState<Student | null>(null);
   const [editingStudent, setEditingStudent] = useState<Student | null>(null);
   const [deletingStudent, setDeletingStudent] = useState<Student | null>(null);
   const [activeStudentId, setActiveStudentId] = useState<string | null>(null);
@@ -61,6 +69,9 @@ export default function RosterView({ school, spec }: RosterViewProps) {
     setIsAdding(false);
     setIsImportingCsv(false);
     setIsFaceScanning(false);
+    setIsQrScanning(false);
+    setIsBatchQrPrinting(false);
+    setQrCardStudent(null);
     setEditingStudent(null);
     setDeletingStudent(null);
     setActiveStudentId(null);
@@ -221,6 +232,15 @@ export default function RosterView({ school, spec }: RosterViewProps) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {permissions.canLogAttendanceAndGrade && (
+            <button
+              type="button"
+              onClick={() => setIsQrScanning(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 font-semibold text-xs transition-colors whitespace-nowrap shadow-sm"
+            >
+              <QrCode size={14} className="text-indigo-100" /> QR Check-In
+            </button>
+          )}
           {permissions.canLogAttendanceAndGrade && faceRecognitionEnabled && (
             <button
               type="button"
@@ -228,6 +248,15 @@ export default function RosterView({ school, spec }: RosterViewProps) {
               className="inline-flex items-center gap-1.5 px-3.5 py-2.5 bg-slate-900 text-white rounded-xl hover:bg-slate-800 font-semibold text-xs transition-colors whitespace-nowrap shadow-sm"
             >
               <ScanFace size={14} className="text-violet-300" /> Face Check-In
+            </button>
+          )}
+          {spec.students.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setIsBatchQrPrinting(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 bg-indigo-50 border border-indigo-200 text-indigo-800 rounded-xl hover:bg-indigo-100/80 font-semibold text-xs transition-colors whitespace-nowrap shadow-2xs"
+            >
+              <Printer size={14} /> Print QR Cards
             </button>
           )}
           {permissions.canManageStudentsAndAttendance && (
@@ -342,7 +371,7 @@ export default function RosterView({ school, spec }: RosterViewProps) {
                         </span>
                       ) : hasLegacyFaceEnrollment(student.faceDescriptors) ? (
                         <span
-                          title="Legacy Face ID detected — edit student profile and re-enroll in HD MobileFaceNet"
+                          title="Legacy Face ID detected — edit student profile and re-enroll in HD 512-d ArcFace"
                           className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-[10px] font-semibold text-amber-800 shrink-0"
                         >
                           <ScanFace size={11} />
@@ -363,6 +392,16 @@ export default function RosterView({ school, spec }: RosterViewProps) {
                           >
                             <CheckCircle2 size={11} />
                             Face Today
+                          </span>
+                        )}
+                      {student.attendance[todayStr] === 'Present' &&
+                        student.attendanceMeta?.[todayStr]?.method === 'qr_scan' && (
+                          <span
+                            title="Verified by Student QR Code today"
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-[10px] font-semibold text-indigo-700 shrink-0"
+                          >
+                            <QrCode size={11} />
+                            QR Today
                           </span>
                         )}
                     </div>
@@ -416,6 +455,18 @@ export default function RosterView({ school, spec }: RosterViewProps) {
                   <div className="flex items-center gap-1">
                     <button
                       type="button"
+                      title="View / Print permanent Student QR ID card"
+                      aria-label={`View QR code for ${student.name}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setQrCardStudent(student);
+                      }}
+                      className="p-2 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors"
+                    >
+                      <QrCode size={16} />
+                    </button>
+                    <button
+                      type="button"
                       title={permissions.canLogAttendanceAndGrade ? 'Mark attendance' : 'View attendance'}
                       onClick={(e) => {
                         e.stopPropagation();
@@ -465,6 +516,10 @@ export default function RosterView({ school, spec }: RosterViewProps) {
         initialStudent={editingStudent}
         defaultTeacherName={defaultTeacherLabel}
         onSave={handleSaveStudent}
+        onOpenQrCard={(student) => {
+          setEditingStudent(null);
+          setQrCardStudent(student);
+        }}
         onClose={() => {
           setIsAdding(false);
           setEditingStudent(null);
@@ -479,6 +534,28 @@ export default function RosterView({ school, spec }: RosterViewProps) {
         customFields={systemSettings.customStudentFields}
         onImport={handleBulkCsvImport}
         onClose={() => setIsImportingCsv(false)}
+      />
+
+      <QrAttendanceModal
+        isOpen={isQrScanning}
+        school={school}
+        spec={spec}
+        onClose={() => setIsQrScanning(false)}
+      />
+
+      <StudentQrCardModal
+        isOpen={!!qrCardStudent}
+        school={school}
+        spec={spec}
+        student={qrCardStudent}
+        onClose={() => setQrCardStudent(null)}
+      />
+
+      <QrBatchPrintModal
+        isOpen={isBatchQrPrinting}
+        school={school}
+        spec={spec}
+        onClose={() => setIsBatchQrPrinting(false)}
       />
 
       {faceRecognitionEnabled && (

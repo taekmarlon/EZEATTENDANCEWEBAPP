@@ -1,18 +1,20 @@
 import { describe, it, expect } from 'vitest';
 import {
   ARCFACE_DST_5PT,
-  MOBILEFACENET_DIM,
+  ARCFACE_EMBEDDING_DIM,
   compactDescriptor,
   computeFaceSimilarity,
   computeSimilarityTransform,
   evaluateFaceQuality,
   evaluateLivenessGate,
   findBestStudentFaceMatch,
+  hasLegacyFaceEnrollment,
+  isCompatibleFaceDescriptor,
 } from './faceRecognition';
 import { DEFAULT_FACE_RECOGNITION_SETTINGS } from './permissions';
 import { Student } from '../types';
 
-function makeVector(seed: number, length = MOBILEFACENET_DIM): number[] {
+function makeVector(seed: number, length = ARCFACE_EMBEDDING_DIM): number[] {
   const vec: number[] = [];
   for (let i = 0; i < length; i++) {
     vec.push(Math.sin(seed * (i + 1) * 0.37) + Math.cos((seed + 1) * (i + 3) * 0.19));
@@ -35,31 +37,47 @@ function makeStudent(id: string, name: string, faceDescriptors?: number[][]): St
   };
 }
 
-describe('faceRecognition MobileFaceNet + alignment engine helpers', () => {
-  it('computes L2-normalized cosine similarity for 192-d vectors, rejects legacy dims, and matches the top student', () => {
+describe('faceRecognition ArcFace GhostFaceNet 512-d + alignment engine helpers', () => {
+  it('computes L2-normalized cosine similarity for 512-d vectors, rejects legacy 192-d and 1024-d dims, and rejects different people', () => {
     const vAna = makeVector(1.5);
     const vBen = makeVector(8.2);
+    const vStranger = makeVector(23.7);
     const liveAnaSlightOffset = compactDescriptor(
       vAna.map((n, idx) => n + (idx % 3 === 0 ? 0.004 : -0.003))
     );
     const legacyFaceResVec = makeVector(1.5, 1024);
+    const legacyBroken192Vec = makeVector(1.5, 192);
 
     const students = [
       makeStudent('st-1', 'Ana Reyes', [vAna]),
       makeStudent('st-2', 'Ben Cruz', [vBen]),
-      makeStudent('st-legacy', 'Legacy Student', [legacyFaceResVec]),
+      makeStudent('st-legacy-1024', 'Legacy FaceRes Student', [legacyFaceResVec]),
+      makeStudent('st-legacy-192', 'Legacy 192 Student', [legacyBroken192Vec]),
       makeStudent('st-3', 'Unenrolled Student'),
     ];
 
-    expect(vAna.length).toBe(MOBILEFACENET_DIM);
+    expect(vAna.length).toBe(ARCFACE_EMBEDDING_DIM);
+    expect(isCompatibleFaceDescriptor(vAna)).toBe(true);
+    expect(isCompatibleFaceDescriptor(legacyBroken192Vec)).toBe(false);
+    expect(isCompatibleFaceDescriptor(legacyFaceResVec)).toBe(false);
+    expect(hasLegacyFaceEnrollment([legacyBroken192Vec])).toBe(true);
+    expect(hasLegacyFaceEnrollment([legacyFaceResVec])).toBe(true);
+    expect(hasLegacyFaceEnrollment([vAna])).toBe(false);
+
     expect(computeFaceSimilarity(vAna, vAna)).toBe(1);
     expect(computeFaceSimilarity(vAna, legacyFaceResVec)).toBe(0);
+    expect(computeFaceSimilarity(vAna, legacyBroken192Vec)).toBe(0);
 
     const res = findBestStudentFaceMatch(liveAnaSlightOffset, students, 0.62, 0.08);
     expect(res.matched).toBe(true);
     expect(res.ambiguous).toBe(false);
     expect(res.student?.id).toBe('st-1');
     expect(res.confidence).toBeGreaterThanOrEqual(0.62);
+
+    // Different person must never match even when only one student is enrolled
+    const strangerRes = findBestStudentFaceMatch(vStranger, [students[0]], 0.62, 0.08);
+    expect(strangerRes.matched).toBe(false);
+    expect(strangerRes.confidence).toBeLessThan(0.62);
   });
 
   it('rejects ambiguous matches when runner-up is within the 0.08 safety margin', () => {

@@ -145,8 +145,21 @@ body {
     width: 100% !important;
     overflow: visible !important;
   }
+
+  body.qr-print-mode > *:not(.qr-print-portal) {
+    display: none !important;
+  }
+
+  .qr-print-portal {
+    display: block !important;
+    position: static !important;
+    background: #ffffff !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
 }
 
-.print-only {
+.print-only,
+.qr-print-portal {
   display: none;
 }

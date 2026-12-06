@@ -91,7 +91,7 @@ export interface RubricEvaluation {
   scores: Record<string, number>; // criterionId -> score
 }
 
-export type AttendanceVerificationMethod = 'manual' | 'face_kiosk';
+export type AttendanceVerificationMethod = 'manual' | 'face_kiosk' | 'qr_scan';
 
 export interface AttendanceVerificationMeta {
   method: AttendanceVerificationMethod;

@@ -23,11 +23,13 @@ const HUMAN_PKG_MODEL_FILES = [
 ];
 
 const CUSTOM_ASSET_MODEL_FILES = [
-  'mobilefacenet.json',
-  'mobilefacenet.bin',
+  'insightface-ghostnet-strides2.json',
+  'insightface-ghostnet-strides2.bin',
 ];
 
 const DEPRECATED_FILES = [
+  'mobilefacenet.json',
+  'mobilefacenet.bin',
   'facemesh-detection-full.json',
   'facemesh-detection-full.bin',
   'faceres.json',

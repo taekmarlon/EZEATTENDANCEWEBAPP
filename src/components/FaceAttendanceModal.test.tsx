@@ -45,7 +45,7 @@ describe('FaceAttendanceModal', () => {
     gender: 'Female',
     contactNo: '',
     teacherName: 'Ms. Reyes',
-    faceDescriptors: [new Array(192).fill(0.2)],
+    faceDescriptors: [new Array(512).fill(0.05)],
     attendance: {},
     evaluations: [],
   };
@@ -79,7 +79,7 @@ describe('FaceAttendanceModal', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockEnsureCameraPermission.mockResolvedValue({ granted: true });
-    mockGetFaceEngine.mockResolvedValue({ backend: 'webgl', human: {}, mobileFaceNet: {} });
+    mockGetFaceEngine.mockResolvedValue({ backend: 'webgl', human: {}, arcFaceModel: {} });
     mockGetUserMedia.mockResolvedValue({
       getTracks: () => [{ stop: stopTrack }],
     });
@@ -109,7 +109,7 @@ describe('FaceAttendanceModal', () => {
           ...enrolledStudent,
           id: 'st-legacy',
           name: 'Legacy User',
-          faceDescriptors: [new Array(1024).fill(0.1)],
+          faceDescriptors: [new Array(192).fill(0.1)],
         },
       ],
       rubricCriteria: [],

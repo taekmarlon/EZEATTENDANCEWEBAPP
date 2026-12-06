@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ChevronLeft, ChevronRight, Check, X as XIcon, Trash2, ScanFace } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Check, X as XIcon, Trash2, ScanFace, QrCode } from 'lucide-react';
 import {
   format,
   addMonths,
@@ -148,6 +148,7 @@ export default function AttendanceModal({
               const status = student.attendance[dateStr];
               const meta = student.attendanceMeta?.[dateStr];
               const isFaceVerified = status === 'Present' && meta?.method === 'face_kiosk';
+              const isQrVerified = status === 'Present' && meta?.method === 'qr_scan';
               const isToday = isSameDay(day, new Date());
               const isActive = activeCell && isSameDay(activeCell, day);
               const colIdx = index % 7;
@@ -170,6 +171,8 @@ export default function AttendanceModal({
                             ? ` (${Math.round(meta.confidence * 100)}%)`
                             : ''
                         }`
+                      : isQrVerified
+                      ? 'QR Code Verified'
                       : undefined
                   }
                   className={`h-12 border-b border-r border-slate-200 flex flex-col items-center justify-center relative transition-colors ${
@@ -192,6 +195,7 @@ export default function AttendanceModal({
                   {status === 'Present' && (
                     <span className="inline-flex items-center gap-0.5 text-emerald-600 font-bold text-[11px] leading-none mt-0.5">
                       P{isFaceVerified && <ScanFace size={9} className="text-violet-600" />}
+                      {isQrVerified && <QrCode size={9} className="text-indigo-600" />}
                     </span>
                   )}
                   {status === 'Absent' && (

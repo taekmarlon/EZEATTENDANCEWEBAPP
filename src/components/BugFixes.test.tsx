@@ -278,7 +278,7 @@ describe('UI bug fixes & school logo features', () => {
           contactNo: '',
           teacherName: 'Ms. Reyes',
           photo: 'data:image/jpeg;base64,portrait',
-          faceDescriptors: [new Array(192).fill(0.1)],
+          faceDescriptors: [new Array(512).fill(0.05)],
           attendance: { [todayStr]: 'Present' },
           attendanceMeta: { [todayStr]: { method: 'face_kiosk', confidence: 0.94 } },
           evaluations: [],
@@ -299,6 +299,8 @@ describe('UI bug fixes & school logo features', () => {
       </ToastProvider>
     );
 
+    expect(screen.getByRole('button', { name: /QR Check-In/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Print QR Cards/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Face Check-In/i })).toBeInTheDocument();
     expect(screen.getByText('Face ID')).toBeInTheDocument();
     expect(screen.getByText('Face Today')).toBeInTheDocument();
@@ -320,5 +322,6 @@ describe('UI bug fixes & school logo features', () => {
     expect(screen.getByRole('button', { name: /Add Camera Angle \(1\/3\)/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Clear Face Data/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Use Portrait Photo/i })).toBeInTheDocument();
+    expect(screen.getByText(/Permanent QR Attendance ID/i)).toBeInTheDocument();
   });
 });

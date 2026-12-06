@@ -163,15 +163,20 @@ export function assembleWorkspaceSchools(rows: RawWorkspaceRows): School[] {
     if (!student) continue;
     if (att.status === 'Present' || att.status === 'Absent') {
       student.attendance[att.attendance_date] = att.status;
-      if (att.verification_method === 'face_kiosk') {
+      if (att.verification_method === 'face_kiosk' || att.verification_method === 'qr_scan') {
         if (!student.attendanceMeta) student.attendanceMeta = {};
         const confNum =
           att.match_confidence !== undefined && att.match_confidence !== null
             ? Number(att.match_confidence)
             : undefined;
         student.attendanceMeta[att.attendance_date] = {
-          method: 'face_kiosk',
-          confidence: typeof confNum === 'number' && !Number.isNaN(confNum) ? confNum : undefined,
+          method: att.verification_method,
+          confidence:
+            att.verification_method === 'face_kiosk' &&
+            typeof confNum === 'number' &&
+            !Number.isNaN(confNum)
+              ? confNum
+              : undefined,
         };
       }
     }
@@ -776,23 +781,27 @@ export async function dbSetAttendance(
       marked_by: actor?.id ?? null,
       updated_at: new Date().toISOString(),
     };
-    const payload =
-      meta?.method === 'face_kiosk'
-        ? {
-            ...basePayload,
-            verification_method: 'face_kiosk',
-            match_confidence:
-              typeof meta.confidence === 'number' ? Math.round(meta.confidence * 10000) / 10000 : null,
-          }
-        : basePayload;
+    const isSpecialMethod = meta?.method === 'face_kiosk' || meta?.method === 'qr_scan';
+    const payload = isSpecialMethod
+      ? {
+          ...basePayload,
+          verification_method: meta.method,
+          match_confidence:
+            meta.method === 'face_kiosk' && typeof meta.confidence === 'number'
+              ? Math.round(meta.confidence * 10000) / 10000
+              : null,
+        }
+      : basePayload;
 
     const { error } = await client
       .from('attendance_logs')
       .upsert(payload, { onConflict: 'student_id,attendance_date' });
     if (error) {
       if (
-        meta?.method === 'face_kiosk' &&
-        /verification_method|match_confidence|schema cache|column/i.test(error.message)
+        isSpecialMethod &&
+        /verification_method|match_confidence|schema cache|column|check constraint|violates check/i.test(
+          error.message
+        )
       ) {
         const { error: fallbackErr } = await client
           .from('attendance_logs')
@@ -805,7 +814,11 @@ export async function dbSetAttendance(
   }
   await recordAuditLog(
     actor,
-    meta?.method === 'face_kiosk' ? 'FACE_CHECKIN' : 'MARK_ATTENDANCE',
+    meta?.method === 'face_kiosk'
+      ? 'FACE_CHECKIN'
+      : meta?.method === 'qr_scan'
+      ? 'QR_CHECKIN'
+      : 'MARK_ATTENDANCE',
     'attendance_logs',
     studentId,
     schoolId,

@@ -65,9 +65,18 @@ export default function FaceAttendanceModal({
   const [soundEnabled, setSoundEnabled] = useState(settings.soundEnabled);
 
   const [statusKind, setStatusKind] = useState<
-    'loading' | 'ready' | 'quality' | 'verifying' | 'matched' | 'spoof' | 'blink' | 'ambiguous' | 'error'
+    | 'loading'
+    | 'ready'
+    | 'quality'
+    | 'verifying'
+    | 'matched'
+    | 'unrecognized'
+    | 'spoof'
+    | 'blink'
+    | 'ambiguous'
+    | 'error'
   >('loading');
-  const [statusMessage, setStatusMessage] = useState('Loading high-precision MobileFaceNet models...');
+  const [statusMessage, setStatusMessage] = useState('Loading high-precision ArcFace 512-d models...');
   const [backendLabel, setBackendLabel] = useState('');
   const [recentScans, setRecentScans] = useState<ScanLogItem[]>([]);
   const [lastMatchedBanner, setLastMatchedBanner] = useState<ScanLogItem | null>(null);
@@ -143,7 +152,7 @@ export default function FaceAttendanceModal({
 
     const init = async () => {
       setStatusKind('loading');
-      setStatusMessage('Initializing HD MobileFaceNet + Full-Range Face AI (~9 MB)...');
+      setStatusMessage('Initializing HD ArcFace 512-d + Full-Range Face AI (~11 MB)...');
 
       try {
         const perm = await ensureCameraPermission();
@@ -179,7 +188,7 @@ export default function FaceAttendanceModal({
         setStatusKind('ready');
         setStatusMessage(
           candidateStudentsRef.current.length === 0
-            ? 'No students in this scope have HD MobileFaceNet Face IDs enrolled yet.'
+            ? 'No students in this scope have HD ArcFace 512-d Face IDs enrolled yet.'
             : 'Camera active — position face ~0.4m–1.1m straight ahead.'
         );
 
@@ -335,8 +344,10 @@ export default function FaceAttendanceModal({
               );
             } else {
               matchStreakRef.current = null;
-              setStatusKind('ready');
-              setStatusMessage('Face detected — not matched yet (ensure closer lighting)...');
+              setStatusKind('unrecognized');
+              setStatusMessage(
+                'Face not recognized — does not match any enrolled student in this scope.'
+              );
             }
           } catch (err) {
             if (!cancelled) {
@@ -373,7 +384,10 @@ export default function FaceAttendanceModal({
       ? 'border-sky-400 shadow-[0_0_22px_rgba(56,189,248,0.45)]'
       : statusKind === 'spoof' || statusKind === 'error'
       ? 'border-rose-400 shadow-[0_0_20px_rgba(251,113,133,0.4)]'
-      : statusKind === 'blink' || statusKind === 'ambiguous' || statusKind === 'quality'
+      : statusKind === 'blink' ||
+        statusKind === 'ambiguous' ||
+        statusKind === 'quality' ||
+        statusKind === 'unrecognized'
       ? 'border-amber-300 shadow-[0_0_20px_rgba(252,211,77,0.35)]'
       : 'border-violet-300/80';
 
@@ -551,7 +565,10 @@ export default function FaceAttendanceModal({
               className={`px-4 py-2.5 rounded-xl border text-xs font-semibold flex items-center gap-2 ${
                 statusKind === 'spoof' || statusKind === 'error'
                   ? 'bg-rose-50 border-rose-200 text-rose-800'
-                  : statusKind === 'blink' || statusKind === 'ambiguous' || statusKind === 'quality'
+                  : statusKind === 'blink' ||
+                    statusKind === 'ambiguous' ||
+                    statusKind === 'quality' ||
+                    statusKind === 'unrecognized'
                   ? 'bg-amber-50 border-amber-200 text-amber-800'
                   : statusKind === 'verifying'
                   ? 'bg-sky-50 border-sky-200 text-sky-800'
@@ -590,7 +607,7 @@ export default function FaceAttendanceModal({
             {legacyEnrolledCount > 0 && (
               <div className="m-3 mb-0 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900">
                 <strong>{legacyEnrolledCount} student(s)</strong> need one-time HD re-enrollment in
-                their student profile to upgrade from legacy FaceRes to MobileFaceNet.
+                their student profile to upgrade to 512-d ArcFace GhostFaceNet.
               </div>
             )}
 

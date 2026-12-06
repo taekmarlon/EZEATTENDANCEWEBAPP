@@ -48,6 +48,16 @@ export function downloadCSV(
   void downloadTextFile(targetName, csvContent, 'text/csv;charset=utf-8;');
 }
 
+export async function downloadDataUrlFile(filename: string, dataUrl: string): Promise<void> {
+  const safeName = filename.replace(/[<>:"/\\|?*]+/g, '_');
+  const link = document.createElement('a');
+  link.href = dataUrl;
+  link.setAttribute('download', safeName);
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+}
+
 export function triggerPrintReport(): boolean {
   window.print();
   return true;

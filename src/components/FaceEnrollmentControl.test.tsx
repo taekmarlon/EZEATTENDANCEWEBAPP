@@ -52,7 +52,7 @@ describe('FaceEnrollmentControl', () => {
   });
 
   it('opens a large enrollment camera overlay and auto-captures when face aligns steadily', async () => {
-    const sample192 = new Array(192).fill(0.05);
+    const sample512 = Array.from({ length: 512 }, (_, i) => Math.sin(i + 1) * 0.05);
     mockProbeEnrollmentFrame
       .mockResolvedValueOnce({
         ready: true,
@@ -60,7 +60,7 @@ describe('FaceEnrollmentControl', () => {
       })
       .mockResolvedValueOnce({
         ready: true,
-        descriptor: sample192,
+        descriptor: sample512,
         statusMessage: 'Captured Face ID sample cleanly!',
       })
       .mockResolvedValue({
@@ -86,7 +86,7 @@ describe('FaceEnrollmentControl', () => {
 
     await waitFor(
       () => {
-        expect(onChange).toHaveBeenCalledWith([sample192]);
+        expect(onChange).toHaveBeenCalledWith([sample512]);
       },
       { timeout: 2500 }
     );
@@ -95,5 +95,46 @@ describe('FaceEnrollmentControl', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Auto: ON/i }));
     expect(screen.getByRole('button', { name: /Auto: OFF/i })).toBeInTheDocument();
+  });
+
+  it('rejects a second auto-captured sample when a different person steps in front of the camera', async () => {
+    const personA = Array.from({ length: 512 }, (_, i) => (i < 256 ? 0.06 : 0));
+    const personB = Array.from({ length: 512 }, (_, i) => (i >= 256 ? 0.06 : 0));
+    mockProbeEnrollmentFrame
+      .mockResolvedValueOnce({
+        ready: true,
+        statusMessage: 'Face locked cleanly — hold steady to auto-capture...',
+      })
+      .mockResolvedValueOnce({
+        ready: true,
+        descriptor: personB,
+        statusMessage: 'Captured Face ID sample cleanly!',
+      })
+      .mockResolvedValue({
+        ready: false,
+        statusMessage: 'Center your face inside the large oval guide...',
+      });
+
+    const onChange = vi.fn();
+    render(
+      <ToastProvider>
+        <FaceEnrollmentControl
+          studentName="Maria Santos"
+          descriptors={[personA]}
+          onChange={onChange}
+        />
+      </ToastProvider>
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Add Camera Angle/i }));
+
+    await waitFor(
+      () => {
+        expect(screen.getByText(/Different face detected/i)).toBeInTheDocument();
+      },
+      { timeout: 2500 }
+    );
+
+    expect(onChange).not.toHaveBeenCalled();
   });
 });
